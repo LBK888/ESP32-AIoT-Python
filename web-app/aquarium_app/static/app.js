@@ -285,7 +285,10 @@ class LiveSeries {
     if (!this.fc) return null;
     const enough = 3 * this.fc.horizon;
     const scored = this.scores("avg").filter((row) => row.n >= enough && this.fc.latest(row.model));
-    if (scored.length) return scored.reduce((best, row) => (row.mae < best.mae ? row : best)).model;
+    // Rank by skill, which compares each model with Persistence on the same forecasts. Raw MAE
+    // would favour a model that started later and so skipped harder stretches of the series.
+    const rank = (row) => (row.model === "Persistence" ? 0 : row.skill ?? -Infinity);
+    if (scored.length) return scored.reduce((best, row) => (rank(row) > rank(best) ? row : best)).model;
     for (const model of ["Holt", "Kalman", "Persistence"]) if (this.fc.latest(model)) return model;
     return null;
   }
