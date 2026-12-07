@@ -8,7 +8,7 @@ import textwrap
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-WEB_APP_REF = "e10ecaadcbffad3474a0ef3def407abfe6e054ea"
+WEB_APP_REF = "0ede0fc1d49c6c1b0512e588e772d3f28be325cf"
 FIRMWARE = HERE / "esp32"
 FIRMWARE.mkdir(exist_ok=True)
 course = ROOT / "ESP32_MicroPython_AIoT_Aquarium_Guide" / "code"
