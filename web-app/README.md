@@ -64,6 +64,7 @@ docker compose up -d --build
 - [安全模型](docs/SECURITY.md)：權限、網路邊界、備份與裝置端安全。
 - [警報擴充 API](docs/ALARM_ADAPTER.md)：未來 LINE、WhatsApp 或其他通知 adapter 的介面。
 - [ESP32 HTTP 範例](examples/esp32_http_client.py)：原創、獨立於課程素材的最小整合範例。
+- [Colab ＋實體 ESP32 RSSI／QoS 實驗](examples/colab_esp32/README.md)：Colab 暫時伺服器、N 台機器 ID 自動註冊、真實 Wi-Fi RSSI、MQTT QoS 0／1／2 與缺值報表。
 
 FastAPI 亦會提供互動式 API 文件：登入環境啟動後開啟 `/docs`。
 
