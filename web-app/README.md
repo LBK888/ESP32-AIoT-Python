@@ -37,6 +37,8 @@ $env:AQUARIUM_ADMIN_PASSWORD = "請換成至少 12 字元的密碼"
 
 若未提供 `AQUARIUM_ADMIN_PASSWORD`，第一次啟動會產生隨機密碼並寫入 `data/initial-admin.txt`；登入後應立即建立自己的管理員帳號，再妥善移除該檔案。正式環境建議明確設定密碼。
 
+`data/` 存放資料庫與 `initial-admin.txt`，已列在 `.gitignore`；不要提交到 Git，也不要放在會分享的雲端資料夾。
+
 加入可辨識的示範資料：
 
 ```powershell
@@ -49,7 +51,7 @@ $env:AQUARIUM_ADMIN_PASSWORD = "請換成至少 12 字元的密碼"
 
 ```powershell
 Copy-Item .env.example .env
-# 編輯 .env，至少更換 AQUARIUM_ADMIN_PASSWORD
+# 編輯 .env，至少填入 AQUARIUM_ADMIN_PASSWORD（.env 已列在 .gitignore）
 docker compose up -d --build
 ```
 
