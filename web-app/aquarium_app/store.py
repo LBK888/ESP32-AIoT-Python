@@ -32,7 +32,19 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "forecast_window_hours": 24,
     "public_dashboard": True,
     "alarm_api_enabled": True,
+    # Readings sent without a status are graded with these ranges. Low limits apply when
+    # value <= limit, high limits when value >= limit. A device may override them in
+    # settings.limits; a feeder derives its own from settings.feeder.
+    "metric_limits": {
+        "do_mg_l": {"danger_low": 3.0, "warning_low": 5.0},
+        "temp_c": {"danger_low": 18.0, "warning_low": 22.0, "warning_high": 30.0, "danger_high": 33.0},
+        "ph": {"danger_low": 6.0, "warning_low": 6.5, "warning_high": 8.5, "danger_high": 9.0},
+    },
 }
+
+LIMIT_KEYS = ("danger_low", "warning_low", "warning_high", "danger_high")
+STATUS_RANK = {"normal": 0, "warning": 1, "danger": 2, "missing": 3}
+STATUS_CODE = {"normal": 0, "warning": 1, "danger": 2, "missing": 3}
 
 DEFAULT_DEVICES = (
     ("temp-01", "水溫", "temperature", ["telemetry", "heating", "cooling"]),
@@ -81,6 +93,93 @@ def json_load(value: str | None, fallback: Any) -> Any:
         return json.loads(value)
     except json.JSONDecodeError:
         return fallback
+
+
+def epoch_ms(value: str) -> int:
+    return round(parse_time(value).timestamp() * 1000)
+
+
+def normalize_limit_set(value: Any) -> dict[str, float]:
+    """Validate one {danger_low, warning_low, warning_high, danger_high} mapping."""
+    if not isinstance(value, dict):
+        raise ValueError("limits must be an object")
+    unknown = set(value) - set(LIMIT_KEYS)
+    if unknown:
+        raise ValueError(f"unknown limit keys: {', '.join(sorted(unknown))}")
+    clean: dict[str, float] = {}
+    for key in LIMIT_KEYS:
+        raw = value.get(key)
+        if raw is None or raw == "":
+            continue
+        if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+            raise ValueError(f"{key} must be a number")
+        try:
+            number = float(raw)
+        except ValueError:
+            raise ValueError(f"{key} must be a number") from None
+        if number != number or number in (float("inf"), float("-inf")):
+            raise ValueError(f"{key} must be finite")
+        clean[key] = number
+    ordered = [clean[key] for key in LIMIT_KEYS if key in clean]
+    if ordered != sorted(ordered):
+        raise ValueError("limits must satisfy danger_low <= warning_low <= warning_high <= danger_high")
+    return clean
+
+
+def normalize_metric_limits(value: Any) -> dict[str, dict[str, float]]:
+    if not isinstance(value, dict):
+        raise ValueError("metric_limits must map metric names to limit objects")
+    result = {}
+    for metric, limits in value.items():
+        name = str(metric).strip()
+        if not name or len(name) > 80:
+            raise ValueError("metric names must contain 1-80 characters")
+        clean = normalize_limit_set(limits)
+        if clean:
+            result[name] = clean
+    return result
+
+
+def feeder_limits(feeder: dict[str, Any]) -> dict[str, float] | None:
+    """Remaining feed: warning at <= 20 % of capacity; danger at <= 10 % or < 3 portions."""
+    try:
+        capacity = float(feeder.get("capacity_g") or 0)
+        portion = float(feeder.get("portion_g") or 0)
+    except (TypeError, ValueError):
+        return None
+    if capacity <= 0:
+        return None
+    danger = max(0.1 * capacity, 3 * portion - 0.01)
+    return {"danger_low": round(danger, 3), "warning_low": round(max(0.2 * capacity, danger), 3)}
+
+
+def effective_limits(
+    device: dict[str, Any] | None, metric: str, metric_limits: dict[str, Any]
+) -> dict[str, float] | None:
+    settings = (device or {}).get("settings") or {}
+    own = settings.get("limits")
+    if isinstance(own, dict) and isinstance(own.get(metric), dict):
+        try:
+            return normalize_limit_set(own[metric]) or None
+        except ValueError:
+            return None
+    feeder = settings.get("feeder")
+    if isinstance(feeder, dict) and metric == feeder.get("remaining_metric", "feed_remaining_g"):
+        return feeder_limits(feeder)
+    limits = (metric_limits or {}).get(metric)
+    return limits if isinstance(limits, dict) and limits else None
+
+
+def classify(value: float | None, limits: dict[str, float] | None) -> str:
+    if value is None:
+        return "missing"
+    if not limits:
+        return "normal"
+    if value <= limits.get("danger_low", float("-inf")) or value >= limits.get("danger_high", float("inf")):
+        return "danger"
+    if value <= limits.get("warning_low", float("-inf")) or value >= limits.get("warning_high", float("inf")):
+        return "warning"
+    return "normal"
 
 
 class Store:
@@ -139,6 +238,8 @@ class Store:
                 )
 
     def _seed_devices(self) -> None:
+        if not self.settings.seed_devices:
+            return
         now = iso()
         with self.transaction() as connection:
             for device_id, name, kind, capabilities in DEFAULT_DEVICES:
@@ -401,32 +502,71 @@ class Store:
         recorded_at: str | int | float | None,
         metadata: dict[str, Any] | None = None,
     ) -> int:
+        return self.ingest_telemetry(device_id, readings, recorded_at, metadata)["accepted"]
+
+    def ingest_telemetry(
+        self,
+        device_id: str,
+        readings: Iterable[dict[str, Any]],
+        recorded_at: str | int | float | None,
+        metadata: dict[str, Any] | None = None,
+        event_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Store one telemetry batch.
+
+        A reading without a status is graded with the effective limits of its device and
+        metric. A batch that carries an event_id is stored at most once per device, so an
+        edge outbox can safely resend it after a lost acknowledgement.
+        """
         recorded = iso(parse_time(recorded_at))
         received = iso()
+        device = self.get_device(device_id)
+        metric_limits = self.get_settings().get("metric_limits") or {}
+        base_metadata = {**(metadata or {}), **({"event_id": event_id} if event_id else {})}
         rows = []
         for reading in readings:
-            status = str(reading.get("status", "normal")).lower()
-            if status not in {"normal", "warning", "danger", "missing"}:
-                status = "warning"
+            metric = str(reading["metric"]).strip()
             value = reading.get("value")
             numeric_value = float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
             text_value = None if numeric_value is not None or value is None else str(value)
+            status = reading.get("status")
+            if status is None:
+                status = "normal" if text_value is not None else classify(
+                    numeric_value, effective_limits(device, metric, metric_limits)
+                )
+            status = str(status).lower()
+            if status not in STATUS_RANK:
+                status = "warning"
             rows.append(
                 (
                     device_id,
-                    str(reading["metric"]).strip(),
+                    metric,
                     numeric_value,
                     text_value,
                     str(reading.get("unit", "")),
                     status,
                     recorded,
                     received,
-                    json_dump({**(metadata or {}), **reading.get("metadata", {})}),
+                    json_dump({**base_metadata, **(reading.get("metadata") or {})}),
                 )
             )
         if not rows:
-            return 0
+            return {"accepted": 0, "duplicate": False}
         with self.transaction() as connection:
+            if event_id:
+                inserted = connection.execute(
+                    """
+                    INSERT OR IGNORE INTO telemetry_receipts(device_id, event_id, readings, received_at)
+                    VALUES(?, ?, ?, ?)
+                    """,
+                    (device_id, event_id, len(rows), received),
+                ).rowcount
+                if not inserted:
+                    connection.execute(
+                        "UPDATE devices SET status = 'online', last_seen_at = ?, updated_at = ? WHERE id = ?",
+                        (received, received, device_id),
+                    )
+                    return {"accepted": 0, "duplicate": True}
             connection.executemany(
                 """
                 INSERT INTO sensor_readings(
@@ -440,7 +580,7 @@ class Store:
                 "UPDATE devices SET status = 'online', last_seen_at = ?, updated_at = ? WHERE id = ?",
                 (received, received, device_id),
             )
-        return len(rows)
+        return {"accepted": len(rows), "duplicate": False}
 
     def latest_readings(self) -> list[dict[str, Any]]:
         with self.connect() as connection:
@@ -464,7 +604,9 @@ class Store:
         since: datetime | None = None,
         until: datetime | None = None,
         limit: int = 2000,
+        latest: bool = False,
     ) -> list[dict[str, Any]]:
+        """Readings in ascending time. latest=True keeps the newest `limit` rows instead of the oldest."""
         conditions = ["metric = ?"]
         params: list[Any] = [metric]
         if device_id:
@@ -477,16 +619,78 @@ class Store:
             conditions.append("recorded_at <= ?")
             params.append(iso(until))
         params.append(max(1, min(limit, 10000)))
+        order = "DESC" if latest else "ASC"
         with self.connect() as connection:
             rows = connection.execute(
                 f"""
                 SELECT * FROM sensor_readings
                 WHERE {' AND '.join(conditions)}
-                ORDER BY recorded_at ASC LIMIT ?
+                ORDER BY recorded_at {order}, id {order} LIMIT ?
                 """,
                 params,
             ).fetchall()
+        if latest:
+            rows.reverse()
         return [self._reading_dict(row) for row in rows]
+
+    def series_feed(self, *, after_id: int = 0, per_series: int = 600, max_rows: int = 20000) -> dict[str, Any]:
+        """Compact numeric series for live cards and client-side forecasting.
+
+        after_id = 0 returns the newest `per_series` points of every device/metric pair.
+        Later calls pass the returned cursor and receive only rows inserted since then,
+        including back-filled rows whose recorded time is older than what the client has.
+        Each point is [id, recorded_ms, value, status_code, delivery_delay_seconds].
+        """
+        per_series = max(1, min(per_series, 2000))
+        with self.connect() as connection:
+            if after_id <= 0:
+                pairs = connection.execute(
+                    "SELECT DISTINCT device_id, metric FROM sensor_readings"
+                ).fetchall()
+                rows = []
+                for pair in pairs:
+                    rows.extend(
+                        connection.execute(
+                            """
+                            SELECT id, device_id, metric, value, unit, status, recorded_at, received_at
+                            FROM sensor_readings WHERE device_id = ? AND metric = ?
+                            ORDER BY recorded_at DESC, id DESC LIMIT ?
+                            """,
+                            (pair["device_id"], pair["metric"], per_series),
+                        ).fetchall()
+                    )
+                more = False
+            else:
+                rows = connection.execute(
+                    """
+                    SELECT id, device_id, metric, value, unit, status, recorded_at, received_at
+                    FROM sensor_readings WHERE id > ? ORDER BY id LIMIT ?
+                    """,
+                    (after_id, max_rows + 1),
+                ).fetchall()
+                more = len(rows) > max_rows
+                rows = rows[:max_rows]
+            cursor = max([after_id, *(row["id"] for row in rows)])
+            if after_id <= 0:
+                cursor = max(cursor, connection.execute("SELECT COALESCE(MAX(id), 0) FROM sensor_readings").fetchone()[0])
+        grouped: dict[tuple[str, str], dict[str, Any]] = {}
+        for row in sorted(rows, key=lambda item: (item["device_id"], item["metric"], item["recorded_at"], item["id"])):
+            key = (row["device_id"], row["metric"])
+            series = grouped.setdefault(key, {"device_id": key[0], "metric": key[1], "unit": row["unit"], "points": []})
+            recorded = epoch_ms(row["recorded_at"])
+            delay = max(0.0, (epoch_ms(row["received_at"]) - recorded) / 1000)
+            series["points"].append([row["id"], recorded, row["value"], STATUS_CODE.get(row["status"], 1), round(delay, 1)])
+        return {"cursor": cursor, "more": more, "server_time": iso(), "series": list(grouped.values())}
+
+    def series_limits(self, readings: list[dict[str, Any]], devices: list[dict[str, Any]]) -> dict[str, dict[str, float]]:
+        metric_limits = self.get_settings().get("metric_limits") or {}
+        by_id = {device["id"]: device for device in devices}
+        result = {}
+        for reading in readings:
+            limits = effective_limits(by_id.get(reading["device_id"]), reading["metric"], metric_limits)
+            if limits:
+                result[f"{reading['device_id']}:{reading['metric']}"] = limits
+        return result
 
     @staticmethod
     def _reading_dict(row: sqlite3.Row) -> dict[str, Any]:
@@ -639,6 +843,35 @@ class Store:
         with self.connect() as connection:
             rows = connection.execute(query, params).fetchall()
         return [self._command_dict(row) for row in rows]
+
+    def latest_commands(self) -> dict[str, dict[str, Any]]:
+        """Newest command per device, for showing switch and feeder state on public cards."""
+        with self.connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT c.* FROM commands c
+                JOIN (SELECT device_id, MAX(requested_at) AS newest FROM commands GROUP BY device_id) latest
+                  ON latest.device_id = c.device_id AND latest.newest = c.requested_at
+                """
+            ).fetchall()
+        now = iso()
+        result: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            command = self._command_dict(row)
+            status = command["status"]
+            if status == "queued" and command["expires_at"] <= now:
+                status = "expired"
+            outcome = command["result"] or {}
+            result[command["device_id"]] = {
+                "id": command["id"],
+                "command": command["command"],
+                "parameters": command["parameters"],
+                "status": status,
+                "requested_at": command["requested_at"],
+                "acknowledged_at": command["acknowledged_at"],
+                "message": str(outcome.get("message") or outcome.get("reason") or ""),
+            }
+        return result
 
     def next_command(self, device_id: str) -> dict[str, Any] | None:
         now = iso()
@@ -812,9 +1045,11 @@ class Store:
                 raise ValueError("retention_days must be between 90 and 1825")
             updates["retention_days"] = retention
         if "dashboard_refresh_seconds" in updates:
-            updates["dashboard_refresh_seconds"] = max(5, min(300, int(updates["dashboard_refresh_seconds"])))
+            updates["dashboard_refresh_seconds"] = max(2, min(300, int(updates["dashboard_refresh_seconds"])))
         if "device_offline_seconds" in updates:
-            updates["device_offline_seconds"] = max(30, min(86400, int(updates["device_offline_seconds"])))
+            updates["device_offline_seconds"] = max(10, min(86400, int(updates["device_offline_seconds"])))
+        if "metric_limits" in updates:
+            updates["metric_limits"] = normalize_metric_limits(updates["metric_limits"])
         if "forecast_window_hours" in updates:
             updates["forecast_window_hours"] = max(1, min(168, int(updates["forecast_window_hours"])))
         now = iso()
@@ -893,6 +1128,9 @@ class Store:
                 "DELETE FROM alarm_outbox WHERE created_at < ? AND status IN ('sent', 'failed')",
                 (cutoff,),
             ).rowcount
+            receipts = connection.execute(
+                "DELETE FROM telemetry_receipts WHERE received_at < ?", (cutoff,)
+            ).rowcount
         if vacuum:
             with self.connect() as connection:
                 connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -905,6 +1143,7 @@ class Store:
                 "sessions": sessions,
                 "audit_log": audits,
                 "alarm_outbox": alarms,
+                "telemetry_receipts": receipts,
             },
             "database": self.database_stats(),
         }
@@ -1069,6 +1308,63 @@ class Store:
             )
             writer.writerows(cursor)
         return buffer.getvalue()
+
+    def export_csv_bundle(self, since: datetime | None = None) -> bytes:
+        """ZIP of readings.csv, events.csv and commands.csv (UTF-8 with BOM for spreadsheet apps).
+
+        Only operational data is included: no users, sessions, API keys or audit records.
+        """
+        bound = iso(since) if since else ""
+
+        def table(header: list[str], query: str, params: tuple[Any, ...]) -> str:
+            buffer = io.StringIO(newline="")
+            writer = csv.writer(buffer)
+            writer.writerow(header)
+            with self.connect() as connection:
+                for row in connection.execute(query, params):
+                    writer.writerow(["" if item is None else item for item in row])
+            return "﻿" + buffer.getvalue()
+
+        readings = table(
+            ["recorded_at", "received_at", "device_id", "device_name", "location", "metric",
+             "value", "text_value", "unit", "status", "event_id"],
+            """
+            SELECT r.recorded_at, r.received_at, r.device_id, d.name, d.location, r.metric,
+                   r.value, r.text_value, r.unit, r.status,
+                   json_extract(r.metadata_json, '$.event_id')
+            FROM sensor_readings r LEFT JOIN devices d ON d.id = r.device_id
+            WHERE r.recorded_at >= ? ORDER BY r.recorded_at, r.id
+            """,
+            (bound,),
+        )
+        events = table(
+            ["occurred_at", "scheduled_for", "completed_at", "device_id", "event_type",
+             "severity", "title", "detail", "source"],
+            """
+            SELECT occurred_at, scheduled_for, completed_at, device_id, event_type,
+                   severity, title, detail, source
+            FROM events WHERE COALESCE(scheduled_for, occurred_at) >= ?
+            ORDER BY COALESCE(scheduled_for, occurred_at), id
+            """,
+            (bound,),
+        )
+        commands = table(
+            ["requested_at", "device_id", "device_name", "command", "parameters", "status",
+             "delivered_at", "acknowledged_at", "expires_at", "result"],
+            """
+            SELECT c.requested_at, c.device_id, d.name, c.command, c.parameters_json, c.status,
+                   c.delivered_at, c.acknowledged_at, c.expires_at, c.result_json
+            FROM commands c LEFT JOIN devices d ON d.id = c.device_id
+            WHERE c.requested_at >= ? ORDER BY c.requested_at
+            """,
+            (bound,),
+        )
+        output = io.BytesIO()
+        with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("readings.csv", readings)
+            archive.writestr("events.csv", events)
+            archive.writestr("commands.csv", commands)
+        return output.getvalue()
 
 
 def secrets_compare(left: str, right: str) -> bool:

@@ -46,12 +46,15 @@ class MetricReading(BaseModel):
     metric: str = Field(min_length=1, max_length=80, pattern=r"^[a-zA-Z][a-zA-Z0-9_.-]*$")
     value: float | str | None = None
     unit: str = Field(default="", max_length=24)
-    status: ReadingStatus = "normal"
+    # None lets the server grade the value with the configured limits.
+    status: ReadingStatus | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 class TelemetryBatch(BaseModel):
     ts: str | int | float | None = None
+    # Optional idempotency key: a batch resent with the same event_id is stored once.
+    event_id: str | None = Field(default=None, min_length=1, max_length=120, pattern=r"^[A-Za-z0-9_.:@-]+$")
     readings: list[MetricReading] = Field(min_length=1, max_length=100)
     metadata: dict[str, Any] = Field(default_factory=dict)
 
@@ -100,11 +103,12 @@ class ScheduleUpsert(BaseModel):
 
 class SettingsUpdate(BaseModel):
     retention_days: int | None = Field(default=None, ge=90, le=1825)
-    dashboard_refresh_seconds: int | None = Field(default=None, ge=5, le=300)
-    device_offline_seconds: int | None = Field(default=None, ge=30, le=86400)
+    dashboard_refresh_seconds: int | None = Field(default=None, ge=2, le=300)
+    device_offline_seconds: int | None = Field(default=None, ge=10, le=86400)
     forecast_window_hours: int | None = Field(default=None, ge=1, le=168)
     public_dashboard: bool | None = None
     alarm_api_enabled: bool | None = None
+    metric_limits: dict[str, dict[str, float | None]] | None = None
 
     def provided(self) -> dict[str, Any]:
         return self.model_dump(exclude_none=True)

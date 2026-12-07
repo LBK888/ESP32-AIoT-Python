@@ -70,6 +70,21 @@ ON sensor_readings(metric, recorded_at DESC);
 CREATE INDEX IF NOT EXISTS idx_readings_device_time
 ON sensor_readings(device_id, recorded_at DESC);
 
+CREATE INDEX IF NOT EXISTS idx_readings_series
+ON sensor_readings(device_id, metric, recorded_at);
+
+-- One row per accepted telemetry batch that carried an event_id. A retried batch with the
+-- same (device_id, event_id) is acknowledged again but not stored twice.
+CREATE TABLE IF NOT EXISTS telemetry_receipts (
+    device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    event_id TEXT NOT NULL,
+    readings INTEGER NOT NULL DEFAULT 0,
+    received_at TEXT NOT NULL,
+    PRIMARY KEY (device_id, event_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_receipts_time ON telemetry_receipts(received_at);
+
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     device_id TEXT REFERENCES devices(id) ON DELETE SET NULL,
@@ -103,6 +118,9 @@ CREATE TABLE IF NOT EXISTS commands (
 
 CREATE INDEX IF NOT EXISTS idx_commands_device_status
 ON commands(device_id, status, deliver_after);
+
+CREATE INDEX IF NOT EXISTS idx_commands_device_time
+ON commands(device_id, requested_at DESC);
 
 CREATE TABLE IF NOT EXISTS schedules (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

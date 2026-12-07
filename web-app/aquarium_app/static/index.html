@@ -4,16 +4,24 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f4f1e7" />
+    <meta name="color-scheme" content="light dark" />
     <title>智慧魚缸 Dashboard</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%23dbe4f4'/%3E%3Ctext x='32' y='40' text-anchor='middle' font-family='sans-serif' font-size='26' font-weight='700' fill='%23101211'%3EAQ%3C/text%3E%3C/svg%3E" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%230b0f0e'/%3E%3Cpath d='M6.5 20.5C11 12.6 22.4 11.6 33.5 25.8M6.5 20.5C11 28.4 22.4 29.4 33.5 15.2' fill='none' stroke='%23f4f1e7' stroke-width='2.6' stroke-linecap='round'/%3E%3Cpath d='M11 20.5h3.2l2-3.6 2.8 7.2 2-3.6h3.6' fill='none' stroke='%238fb4ff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='29' cy='8.5' r='1.9' fill='%23f4f1e7'/%3E%3Ccircle cx='33.5' cy='5.6' r='1.2' fill='%23f4f1e7'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="/assets/styles.css" />
+    <script src="/assets/forecast.js" defer></script>
     <script src="/assets/app.js" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#main-content">跳到主要內容</a>
     <header class="app-header">
       <a class="wordmark" href="#overview" aria-label="智慧魚缸首頁">
-        <span class="wordmark-index">AQ / 16</span>
+        <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true" focusable="false">
+          <rect width="40" height="40" rx="11" class="brand-tile" />
+          <path class="brand-fish" d="M6.5 20.5C11 12.6 22.4 11.6 33.5 25.8M6.5 20.5C11 28.4 22.4 29.4 33.5 15.2" />
+          <path class="brand-pulse" d="M11 20.5h3.2l2-3.6 2.8 7.2 2-3.6h3.6" />
+          <circle class="brand-bubble" cx="29" cy="8.5" r="1.9" />
+          <circle class="brand-bubble" cx="33.5" cy="5.6" r="1.2" />
+        </svg>
         <span>智慧魚缸</span>
       </a>
       <nav class="primary-nav" aria-label="主要導覽">
@@ -24,56 +32,50 @@
       </nav>
       <div class="header-actions">
         <span class="connection-chip" data-connection-state><i></i><span>連線中</span></span>
-        <button class="text-action" type="button" data-theme-toggle>深色</button>
+        <button class="icon-button" type="button" data-theme-toggle aria-label="切換深色模式" title="切換深色／淺色">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.5 14.4A8.5 8.5 0 0 1 9.6 3.5a8.5 8.5 0 1 0 10.9 10.9Z" /></svg>
+        </button>
         <button class="session-action" type="button" data-session-action>登入</button>
       </div>
     </header>
 
     <main id="main-content">
       <section class="view is-active" id="overview" data-view="overview">
-        <header class="page-intro">
-          <div>
-            <p class="eyebrow">主要魚缸 / 即時狀態</p>
-            <h1 data-health-title>等待魚缸資料。</h1>
-          </div>
-          <div class="intro-meta">
-            <span class="demo-label" data-data-state>即時資料</span>
-            <span>更新 <time data-updated-at>—</time></span>
-          </div>
-        </header>
-
-        <section class="system-hero" aria-labelledby="system-health-heading">
+        <header class="overview-bar">
           <div class="health-score" data-health-state="empty">
             <strong data-health-score>—</strong>
-            <span>健康分數 / 100</span>
+            <span>健康分數</span>
           </div>
-          <div class="health-narrative">
-            <p class="section-number">01 / SYSTEM</p>
-            <h2 id="system-health-heading" data-health-summary>尚未收到感測資料</h2>
-            <p data-health-detail>完成裝置 API Key 設定後，ESP32 上傳的數值會顯示在這裡。</p>
+          <div class="overview-title">
+            <p class="eyebrow">總覽 / 即時狀態</p>
+            <h1 data-health-title>等待感測資料</h1>
+            <p data-health-detail>裝置上傳數值後，會顯示在下方卡片。</p>
           </div>
           <dl class="system-facts">
-            <div><dt>主控制器</dt><dd>LOCAL / SAFE</dd></div>
-            <div><dt>節點狀態</dt><dd data-node-count>0 / 0 在線</dd></div>
-            <div><dt>資料保留</dt><dd data-retention-summary>3 年</dd></div>
+            <div><dt>節點</dt><dd data-node-count>0 / 0 在線</dd></div>
+            <div><dt>更新</dt><dd><time data-updated-at>—</time></dd></div>
           </dl>
-        </section>
+          <a class="secondary-button export-button" href="/api/v1/export?hours=24" data-export download>
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14" /></svg>
+            <span>匯出 CSV</span>
+          </a>
+        </header>
 
         <section class="metric-section" aria-labelledby="metrics-heading">
           <div class="section-heading">
             <div>
-              <p class="section-number">02 / TELEMETRY</p>
+              <p class="section-number">01 / TELEMETRY</p>
               <h2 id="metrics-heading">目前數值</h2>
             </div>
             <div class="metric-section-actions">
-              <p>開啟卡片可查看歷史、預測與受保護控制。</p>
+              <p class="kbar-key"><span><i class="key-bar normal"></i>正常</span><span><i class="key-bar warning"></i>輕度異常</span><span><i class="key-bar danger"></i>異常</span><span><i class="key-ring"></i>離線／缺資料</span><span>每根柱＝一段時間的起訖值</span></p>
               <button class="restore-cards" type="button" data-restore-cards hidden>顯示已隱藏圖卡 <strong>0</strong></button>
             </div>
           </div>
           <div class="metrics-grid" data-metric-grid>
             <div class="empty-state" data-metric-empty>
               <strong>等待第一筆資料</strong>
-              <span>後台建立裝置 API Key，再由 ESP32 呼叫 telemetry API。</span>
+              <span>後台建立裝置 API Key，再由裝置呼叫 telemetry API。</span>
             </div>
           </div>
         </section>
@@ -82,33 +84,70 @@
           <article class="chart-panel" aria-labelledby="trend-heading">
             <div class="panel-heading">
               <div>
-                <p class="section-number">03 / HISTORY + FORECAST</p>
+                <p class="section-number">02 / HISTORY + FORECAST</p>
                 <h2 id="trend-heading">歷史與預測</h2>
               </div>
               <div class="chart-controls">
                 <label>數據<select data-chart-metric><option value="">尚無數據</option></select></label>
-                <div class="time-range" aria-label="時間範圍">
+                <label>魚池<select data-chart-device><option value="all">全部</option></select></label>
+                <label>預測<select data-horizon>
+                  <option value="5">5 步</option><option value="10" selected>10 步</option>
+                  <option value="20">20 步</option><option value="30">30 步</option>
+                </select></label>
+                <div class="time-range" role="group" aria-label="時間範圍">
+                  <button type="button" data-hours="1">1H</button>
                   <button class="is-active" type="button" data-hours="24">24H</button>
                   <button type="button" data-hours="168">7D</button>
                   <button type="button" data-hours="720">30D</button>
                 </div>
               </div>
             </div>
-            <div class="chart-legend" aria-label="資料狀態圖例">
-              <span class="normal">正常</span><span class="warning">輕度異常</span>
-              <span class="danger">異常</span><span class="missing">缺失</span><span class="forecast">預測</span>
-            </div>
+            <p class="alert-detail" data-alert-detail role="status"></p>
             <div class="chart-wrap">
-              <canvas data-main-chart aria-label="感測歷史與預測折線圖"></canvas>
+              <canvas data-main-chart role="img" aria-label="感測歷史與預測圖"></canvas>
               <div class="chart-empty" data-chart-empty>選擇有資料的感測項目</div>
             </div>
-            <p class="chart-caption" data-forecast-caption>預測只提供趨勢參考，不會直接驅動控制輸出。</p>
+            <div class="chart-legend" data-chart-legend></div>
+            <div class="model-toggles" data-model-toggles aria-label="顯示的預測模型"></div>
+
+            <div class="accuracy">
+              <div class="accuracy-head">
+                <h3>即時預測準確度</h3>
+                <label>步數<select data-accuracy-step></select></label>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th data-accuracy-first>模型</th><th title="已評分的預測數">n</th><th title="平均絕對誤差">MAE</th><th title="均方根誤差">RMSE</th><th title="對稱平均百分比誤差">sMAPE</th><th title="相對「維持不變」的改善">Skill</th></tr></thead>
+                  <tbody data-accuracy></tbody>
+                </table>
+              </div>
+              <p class="chart-caption" data-accuracy-note></p>
+            </div>
+
+            <details class="learn">
+              <summary>預測模型怎麼運作？</summary>
+              <div class="learn-grid">
+                <article><h4>Persistence 持續法</h4><p>「下一筆等於上一筆」。沒有參數，是比較基準：其他模型要贏過它才有意義。</p><pre>ŷ(t+h) = y(t)</pre></article>
+                <article><h4>Kalman 卡爾曼濾波</h4><p>追蹤看不見的「水準」與「斜率」。每筆新值先預測、再依卡爾曼增益修正；也會估計不確定性，圖上的陰影就是 80% 預測區間。</p><pre>預測：x⁻ = F·x，P⁻ = F·P·Fᵀ + Q
+修正：K = P⁻Hᵀ / (H·P⁻·Hᵀ + R)
+未來：ŷ(t+h) = 水準 + h·斜率</pre></article>
+                <article><h4>Holt 雙指數平滑</h4><p>把序列拆成水準 L 與趨勢 B，α 決定追新值的速度，β 決定趨勢改變的速度，φ（阻尼）讓遠期預測不會一路衝出去。參數每 60 筆自動網格搜尋。</p><pre>L(t) = α·y + (1−α)(L + φB)
+B(t) = β(L(t) − L) + (1−β)φB
+ŷ(t+h) = L + (φ + … + φʰ)·B</pre></article>
+                <article><h4>ESN 回聲狀態網路</h4><p>固定的隨機循環網路（儲備池）把近期讀值轉成「回聲」狀態，只用遞迴最小平方法（RLS）線上學習輸出層，每一步各有一組權重。輕量、可在瀏覽器跑，但對沒見過的事件較弱。</p></article>
+                <article><h4>RNN／LSTM／Chronos‑2</h4><p>需要 GPU 或較大運算量的伺服器端模型。介面已保留（<code>/api/v1/model-forecasts</code>），接上預測服務後會自動出現在模型切換列。</p></article>
+                <article><h4>怎麼看準確度</h4><pre>MAE   = 平均 |y − ŷ|（與讀值同單位）
+RMSE  = √平均 (y − ŷ)²（放大大誤差）
+sMAPE = 平均 200·|y − ŷ| / (|y| + |ŷ|)
+Skill = 1 − MAE模型 / MAEPersistence</pre><p>Skill 大於 0% 代表比「維持不變」準。卡片上的箭頭採用目前 Skill 最好的模型。</p></article>
+              </div>
+            </details>
           </article>
 
           <aside class="events-panel" aria-labelledby="events-overview-heading">
             <div class="panel-heading compact">
               <div>
-                <p class="section-number">04 / EVENTS</p>
+                <p class="section-number">03 / EVENTS</p>
                 <h2 id="events-overview-heading">事件紀錄</h2>
               </div>
               <button class="inline-link" type="button" data-route="events">查看全部</button>
@@ -172,8 +211,10 @@
                 <dl class="stat-list" data-database-stats></dl>
                 <form data-settings-form>
                   <label>原始資料保存天數 <input name="retention_days" type="number" min="90" max="1825" required /></label>
-                  <label>Dashboard 更新秒數 <input name="dashboard_refresh_seconds" type="number" min="5" max="300" required /></label>
-                  <label>裝置離線判定秒數 <input name="device_offline_seconds" type="number" min="30" max="86400" required /></label>
+                  <label>Dashboard 更新秒數 <input name="dashboard_refresh_seconds" type="number" min="2" max="300" required /></label>
+                  <label>裝置離線判定秒數 <input name="device_offline_seconds" type="number" min="10" max="86400" required /></label>
+                  <label>警戒範圍 JSON <textarea name="metric_limits" spellcheck="false"></textarea></label>
+                  <p class="form-hint">每個數據可設 danger_low、warning_low、warning_high、danger_high。裝置未送 status 時依此分級，卡片箭頭也用它判斷預測是否會越界。</p>
                   <button class="primary-button" type="submit">儲存設定</button>
                 </form>
               </article>
@@ -201,7 +242,7 @@
               <article class="admin-card"><p class="section-number">NEW USER</p><h2>新增帳號</h2>
                 <form data-user-form>
                   <label>帳號<input name="username" minlength="3" required /></label>
-                  <label>密碼<input name="password" type="password" minlength="10" required /></label>
+                  <label>密碼<input name="password" type="password" autocomplete="new-password" minlength="10" required /></label>
                   <label>角色<select name="role"><option value="viewer">Viewer</option><option value="operator">Operator</option><option value="admin">Admin</option></select></label>
                   <button class="primary-button" type="submit">建立帳號</button>
                 </form>
@@ -229,7 +270,7 @@
       <form data-login-form>
         <button class="dialog-close" type="button" data-close-dialog aria-label="關閉">CLOSE</button>
         <p class="section-number">PROTECTED</p><h2>登入控制區域</h2>
-        <p>公開 Dashboard 不需要登入；控制、排程與後台需要授權。</p>
+        <p data-login-hint>瀏覽數據不需要登入；控制設備、排程與後台需要授權。</p>
         <label>帳號<input name="username" autocomplete="username" required /></label>
         <label>密碼<input name="password" type="password" autocomplete="current-password" required /></label>
         <p class="form-error" data-login-error hidden></p>
@@ -245,12 +286,12 @@
         <label>命令<select name="command" required></select></label>
         <label>參數 JSON<textarea name="parameters" spellcheck="false">{}</textarea></label>
         <label>命令有效秒數<input name="expires_in_seconds" type="number" min="30" max="86400" value="300" required /></label>
-        <p>命令只會進入佇列。ESP32 必須先通過本機安全檢查，再決定是否執行。</p>
+        <p>命令只會進入佇列。裝置必須先通過本機安全檢查，再決定是否執行。</p>
         <button class="primary-button" type="submit">送出命令</button>
       </form>
     </dialog>
 
     <div class="toast" data-toast hidden role="status" aria-live="polite"></div>
-    <footer class="app-footer"><span>Smart Aquarium Dashboard / CC BY 4.0</span><span>LOCAL SAFETY FIRST · PREDICTION ≠ CONTROL</span></footer>
+    <footer class="app-footer"><span>Smart Aquarium Dashboard / CC BY 4.0</span></footer>
   </body>
 </html>

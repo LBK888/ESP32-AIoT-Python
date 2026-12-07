@@ -32,6 +32,7 @@ class Settings:
     mqtt_port: int = 1883
     mqtt_username: str | None = None
     mqtt_password: str | None = None
+    seed_devices: bool = True
     testing: bool = False
 
     @property
@@ -63,6 +64,7 @@ class Settings:
             mqtt_port=int(os.getenv("AQUARIUM_MQTT_PORT", "1883")),
             mqtt_username=os.getenv("AQUARIUM_MQTT_USERNAME") or None,
             mqtt_password=os.getenv("AQUARIUM_MQTT_PASSWORD") or None,
+            seed_devices=_env_bool("AQUARIUM_SEED_DEVICES", True),
         )
 
     def ensure_data_dir(self) -> None:

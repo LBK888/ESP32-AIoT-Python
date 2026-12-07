@@ -36,21 +36,22 @@ def telemetry(
     device: dict[str, Any] = Depends(require_device),
     store: Store = Depends(get_store),
 ) -> dict[str, Any]:
-    count = store.ingest_readings(
+    result = store.ingest_telemetry(
         device["id"],
         [reading.model_dump() for reading in payload.readings],
         payload.ts,
         payload.metadata,
+        event_id=payload.event_id,
     )
     store.audit(
         actor_type="device",
         actor_id=device["id"],
-        action="telemetry.ingest",
+        action="telemetry.duplicate" if result["duplicate"] else "telemetry.ingest",
         target_type="readings",
-        detail={"count": count},
+        detail={"count": result["accepted"], "event_id": payload.event_id},
         remote_addr=remote_addr(request),
     )
-    return {"accepted": count, "device_id": device["id"]}
+    return {**result, "device_id": device["id"], "event_id": payload.event_id}
 
 
 @router.post("/events")

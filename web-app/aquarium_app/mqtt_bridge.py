@@ -15,7 +15,7 @@ UNITS = {
     "temp_c": "°C",
     "temp_demo_c": "°C",
     "level_pct": "%",
-    "ph": "pH",
+    "ph": "",
     "ec_us_cm": "µS/cm",
     "turbidity_ntu": "NTU",
     "do_mg_l": "mg/L",
@@ -85,7 +85,7 @@ class MqttBridge:
             logger.exception("Unable to process MQTT message on %s", message.topic)
 
     def _ingest_telemetry(self, device_id: str, payload: dict[str, Any]) -> None:
-        shared_status = _reading_status(payload.get("status", "normal"))
+        shared_status = _reading_status(payload["status"]) if "status" in payload else None
         if isinstance(payload.get("readings"), list):
             readings = payload["readings"]
         else:
@@ -100,7 +100,13 @@ class MqttBridge:
                 if key not in {"ts", "status", "device_id"} and isinstance(value, (int, float, str))
             ]
         metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
-        self.store.ingest_readings(device_id, readings, payload.get("ts"), {**metadata, "transport": "mqtt"})
+        self.store.ingest_telemetry(
+            device_id,
+            readings,
+            payload.get("ts"),
+            {**metadata, "transport": "mqtt"},
+            event_id=str(payload["event_id"])[:120] if payload.get("event_id") else None,
+        )
 
 
 def _reading_status(value: Any) -> str:

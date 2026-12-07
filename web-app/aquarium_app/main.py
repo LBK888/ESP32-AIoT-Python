@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator
@@ -79,6 +80,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = active_settings
     app.state.store = store
+    app.state.instance_id = secrets.token_hex(8)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(active_settings.allowed_origins),
