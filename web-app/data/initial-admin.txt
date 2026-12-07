@@ -1,2 +1,0 @@
-username=admin
-password=v7UzqsfX8wE_0Yhi-99atxh2
